@@ -301,11 +301,47 @@
     return;
   }
 
-  // If any iframe page sends this message, then reload the page.
-  window.pm.bind('seamless_noiframe', function(data) {
-    // Remove the 'noifame' query parameters.
-    data.href = data.href.replace(/noiframe\=[^&?#]+/, '');
-    window.location.replace(data.href);
+  // The child frame that sent this message, matched by window (not origin).
+  function seamlessFrameForEvent(event) {
+    if (!event || !event.source) {
+      return null;
+    }
+    for (var i = 0; i < seamlessFrames.length; i++) {
+      var frame = seamlessFrames[i];
+      if (frame && frame.connection && frame.connection.target === event.source) {
+        return frame;
+      }
+    }
+    return null;
+  }
+
+  // Origin of an http(s) url, '' for anything else (javascript:, data:, etc).
+  function httpOrigin(url) {
+    if (!url) {
+      return '';
+    }
+    var a = document.createElement('a');
+    a.href = url;
+    if (a.protocol !== 'http:' && a.protocol !== 'https:') {
+      return '';
+    }
+    return a.protocol + '//' + a.host;
+  }
+
+  // Break the iframe out to the child's own url. Only trust it if the message
+  // came from one of our frames and stays on that frame's origin.
+  window.pm.bind('seamless_noiframe', function(data, event) {
+    var frame = seamlessFrameForEvent(event);
+    if (!frame) {
+      return;
+    }
+    var href = (data && data.href) ? String(data.href) : '';
+    var frameOrigin = httpOrigin(frame.connection.url) || httpOrigin(window.location.href);
+    if (!frameOrigin || httpOrigin(href) !== frameOrigin) {
+      return;
+    }
+    // drop the noiframe flag before navigating
+    window.location.replace(href.replace(/noiframe\=[^&?#]+/, ''));
   });
 
   // Create a way to open the iframe in a separate window.
